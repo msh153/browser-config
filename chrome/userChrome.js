@@ -1,11 +1,6 @@
 console.log("userChrome works");
 
 window.addEventListener("keydown", function(e) {
-  let focused = document.activeElement;
-  if (focused && (focused.localName === "input" || 
-                  focused.localName === "textarea" ||
-                  focused.id === "urlbar-input")) return;
-
   if (e.altKey && !e.ctrlKey && !e.shiftKey && e.code === "Digit1") {
     e.preventDefault(); doTranslate();
   }
@@ -53,27 +48,31 @@ function doCopyHighlight() {
   });
 }
 
+const { LanguageDetector } = ChromeUtils.importESModule(
+  "resource://gre/modules/translations/LanguageDetector.sys.mjs"
+);
+
 async function doTranslate() {
   let browser = gBrowser.selectedBrowser;
   let wgp = browser.browsingContext.currentWindowGlobal;
-  let actor = wgp.getActor("Translations");
 
   let text = await new Promise(resolve => getSelectedText(resolve));
   if (!text) return;
 
+  const DEFAULT_TARGET = "uk";
+  const FALLBACK_TARGET = "en";
+  
   let sourceLanguage = "en";
   try {
-    let id = await actor.queryIdentifyLanguage();
-    if (id && id.confident) sourceLanguage = id.language;
+    let detected = await LanguageDetector.detectLanguage(text);
+    if (detected?.language && detected?.confident) {
+      sourceLanguage = detected.language;
+    }
   } catch(ex) {}
 
-  let targetLanguage = "uk";
-  try {
-    let langs = Services.prefs.getStringPref(
-      "browser.translations.mostRecentTargetLanguages", "uk");
-    let parts = langs.split(",").map(s => s.trim()).filter(Boolean);
-    targetLanguage = parts.find(l => l !== sourceLanguage) || "uk";
-  } catch(ex) {}
+  let targetLanguage = sourceLanguage === "uk" ? FALLBACK_TARGET : DEFAULT_TARGET;
+
+  console.log("doTranslate:", sourceLanguage, "→", targetLanguage);
 
   let bRect = browser.getBoundingClientRect();
   let screenX = window.screenX + Math.round(bRect.left + bRect.width  / 2);
